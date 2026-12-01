@@ -3,6 +3,7 @@ package app.cashbook;
 import android.Manifest;
 import android.app.Activity;
 import android.content.BroadcastReceiver;
+import android.content.ClipData;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
@@ -37,6 +38,7 @@ public class MainActivity extends Activity {
     private static final String ORIGIN = "https://cashbook.app.local/";
     private WebView web;
     private ValueCallback<Uri[]> fileCallback;
+    private Uri captureUri;
     private BroadcastReceiver smsReceiver;
 
     @Override
@@ -62,8 +64,19 @@ public class MainActivity extends Activity {
             public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
                 if (fileCallback != null) fileCallback.onReceiveValue(null);
                 fileCallback = cb;
-                Intent i = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
-                try { startActivityForResult(i, REQ_FILE); } catch (Exception e) { fileCallback = null; return false; }
+                boolean image = false;
+                for (String a : p.getAcceptTypes()) if (a != null && a.startsWith("image")) image = true;
+                Intent pick = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType(image ? "image/*" : "*/*");
+                captureUri = null;
+                if (image && p.isCaptureEnabled()) {
+                    // "Take photo": open the camera and have it save a full-size picture through PhotoProvider.
+                    captureUri = PhotoProvider.newUri(MainActivity.this);
+                    Intent cam = new Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, captureUri)
+                            .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    cam.setClipData(ClipData.newRawUri("", captureUri));
+                    try { startActivityForResult(cam, REQ_FILE); return true; } catch (Exception e) { captureUri = null; }   // no camera app: fall back to the gallery
+                }
+                try { startActivityForResult(pick, REQ_FILE); } catch (Exception e) { fileCallback = null; return false; }
                 return true;
             }
         });
@@ -150,7 +163,12 @@ public class MainActivity extends Activity {
             return;
         }
         if (code != REQ_FILE || fileCallback == null) return;
-        Uri u = result == RESULT_OK && data != null ? data.getData() : null;
+        Uri u = null;
+        if (result == RESULT_OK) {
+            if (captureUri != null) u = PhotoProvider.hasPhoto(this, captureUri) ? captureUri : null;
+            else if (data != null) u = data.getData();
+        }
+        captureUri = null;
         fileCallback.onReceiveValue(u == null ? null : new Uri[]{u});
         fileCallback = null;
     }

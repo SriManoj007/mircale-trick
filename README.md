@@ -9,6 +9,8 @@ A personal tracker for every transaction and your monthly cash flow.
 - Import from Gmail bank alerts, pasted SMS, or a bank statement (Excel, CSV, PDF), with a review step
 - Cash flow plan: month-end forecast, recurring payments found automatically (with phone reminders), and the financial year (April to March)
 - Low-balance alerts per account; bank SMS that show the available balance keep account balances accurate
+- Graphical interface: icon tab bar on phones, category icons, spending donut, balance chart with the expected path to month end
+- Bill and invoice photos: take or choose a photo; Claude reads the total, date and shop into the entry, and the photo stays attached on the device
 - Ask Claude: a built-in chat that answers questions about your money, adds or fixes entries, and explains the app
 - Search and filter all entries; export CSV, back up and restore
 
