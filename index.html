@@ -91,7 +91,8 @@ details.tbl summary { cursor: pointer; color: var(--muted); font-size: 13px; mar
 .scroll { overflow-x: auto }
 table { border-collapse: collapse; width: 100%; font-size: 13px; margin-top: 8px }
 th, td { text-align: right; padding: 5px 8px; border-bottom: 1px solid var(--line) } th:first-child, td:first-child { text-align: left }
-th { color: var(--muted); font-weight: 500 }
+th { color: var(--muted); font-weight: 500; white-space: nowrap }
+td.num, td:first-child { white-space: nowrap }
 
 .cats { display: flex; flex-direction: column; gap: 12px }
 .cat .row { display: flex; justify-content: space-between; gap: 10px; align-items: baseline }
@@ -166,7 +167,32 @@ input[type="password"] { background: var(--surface); border: 1px solid var(--lin
 .msg.you { align-self: flex-end } .msg.you .who { text-align: right } .msg.you .txt { background: var(--accent-soft) }
 .ideas { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center }
 .askrow input { flex: 1 1 200px; padding: 11px 12px } .askrow input[type="password"] { max-width: none }
+
+.fc { display: flex; flex-direction: column }
+.fr { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line) }
+.fr:first-child { border-top: 0 }
+.fr > span:first-child { min-width: 0 }
+.fr small { display: block; font-size: 12.5px }
+.fr .num { white-space: nowrap; font-weight: 500 }
+.fr.total { font-weight: 600 } .fr.total .num { font-size: 17px }
+.fc .fr.total:not(:first-child) { border-top: 2px solid var(--ink2) }
+.rc { display: flex; align-items: flex-start; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line) }
+.rc .mid { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere }
+.rc .right { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex: none }
+.rc .right .num { font-weight: 500; white-space: nowrap }
+.rc .linkbtn { margin-top: 2px }
+.chip2 { font-size: 12px; border-radius: 999px; padding: 1px 8px; background: var(--sunk); color: var(--ink2); white-space: nowrap }
+.chip2.soon { background: var(--accent-soft); color: var(--accent) } .chip2.bad { background: var(--out-soft); color: var(--warn) }
+h3.sub { font: 600 14px var(--body); margin: 16px 0 0 }
+.alertrow { background: var(--out-soft); color: var(--warn); border-radius: 10px; padding: 8px 12px; margin-bottom: 8px; font-weight: 500 }
+.ystats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 4px }
+.ystats > div { display: flex; flex-direction: column; gap: 2px; min-width: 0 }
+.ystats .lbl { font-size: 12px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); display: flex; align-items: center; gap: 6px }
+.ystats .num { font-size: 18px; font-weight: 500; overflow-wrap: anywhere }
+.monthnav.sm { padding: 2px } .monthnav.sm button { width: 30px; height: 30px } .monthnav.sm span { min-width: 92px; font-size: 14px }
+.panel .banner { margin-top: 12px }
 @media (max-width: 760px) {
+  .ystats { grid-template-columns: repeat(2, minmax(0, 1fr)) }
   .cols { grid-template-columns: minmax(0, 1fr) }
   .stats { grid-template-columns: repeat(2, 1fr) }
   .stat:nth-child(3) { border-left: 0 } .stat:nth-child(n+3) { border-top: 1px solid var(--line) }
@@ -194,6 +220,7 @@ input[type="password"] { background: var(--surface); border: 1px solid var(--lin
 
   <div class="tabs" role="tablist" id="tabs">
     <button role="tab" data-tab="overview">Overview</button>
+    <button role="tab" data-tab="cashflow">Cash flow</button>
     <button role="tab" data-tab="transactions">Transactions</button>
     <button role="tab" data-tab="accounts">Accounts</button>
     <button role="tab" data-tab="import">Import</button>
@@ -240,7 +267,8 @@ input[type="password"] { background: var(--surface); border: 1px solid var(--lin
   <form id="accForm" novalidate>
     <h2 id="accTitle">Account</h2>
     <label class="field"><span>Name</span><input id="a-name" type="text" maxlength="40" placeholder="e.g. Savings account"></label>
-    <label class="field"><span>Balance before your first entry</span><input id="a-open" type="text" inputmode="decimal" placeholder="0"></label>
+    <label class="field"><span>Current balance</span><input id="a-open" type="text" inputmode="decimal" placeholder="0"></label>
+    <label class="field"><span>Alert me when the balance is below (optional)</span><input id="a-low" type="text" inputmode="decimal" placeholder="No alert"></label>
     <p class="err" id="a-err" hidden></p>
     <div class="actions">
       <button type="button" class="btn danger left" id="a-del" data-act="delAcc">Delete</button>
@@ -328,13 +356,20 @@ function monthTotals(k) {
   for (const t of rows()) if (ymOf(t.date) === k) { if (t.type === 'in') inn += t.amount; else if (t.type === 'out') out += t.amount; }
   return { in: r2(inn), out: r2(out), net: r2(inn - out) };
 }
+const effect = (t, id) => t.type === 'in' ? (t.acc === id ? t.amount : 0) : t.type === 'out' ? (t.acc === id ? -t.amount : 0)
+  : (t.acc === id ? -t.amount : 0) + (t.to === id ? t.amount : 0);
+/* An account's balance is counted from its opening balance or, once known, from an anchor:
+   a balance you entered or one a bank SMS reported. Entries after the anchor are added on;
+   entries before it are already inside that figure. */
 function balance(accId, upto) {
-  const a = S.meta.accounts.find(x => x.id === accId); let b = a ? a.opening : 0;
+  const a = S.meta.accounts.find(x => x.id === accId); if (!a) return 0;
+  const an = a.anchor; let b = an ? an.bal : a.opening || 0;
   for (const t of rows()) {
-    if (upto && t.date > upto) continue;
-    if (t.type === 'in' && t.acc === accId) b += t.amount;
-    else if (t.type === 'out' && t.acc === accId) b -= t.amount;
-    else if (t.type === 'transfer') { if (t.acc === accId) b -= t.amount; if (t.to === accId) b += t.amount; }
+    const e = effect(t, accId); if (!e) continue;
+    const inRange = !upto || t.date <= upto;
+    if (!an) { if (inRange) b += e; continue; }
+    const after = t.date > an.date || (t.date === an.date && (t.at || 0) > an.at);
+    if (after && inRange) b += e; else if (!after && !inRange) b -= e;
   }
   return r2(b);
 }
@@ -370,10 +405,13 @@ function cloudWrite(key) {
     if (w.again) { w.again = false; cloudWrite(key); }
   })();
 }
+let dataVer = 0;
 function persist(months, meta) {
+  dataVer++;
   saveLocal();
   for (const k of new Set(months || [])) cloudWrite('m-' + k);
   if (meta) cloudWrite('meta');
+  afterChange();
 }
 function applyOp(op) {
   if (op.put) { const i = S.tx.findIndex(t => t.id === op.put.id); if (i >= 0) S.tx[i] = op.put; else S.tx.push(op.put); }
@@ -381,6 +419,7 @@ function applyOp(op) {
 }
 function leaveDemo() { if (S.demo) { S.demo = false; demoTx = []; S.meta.started = true; return true; } return false; }
 function putTx(t, old) {
+  if (!t.at) t.at = (old && old.at) || Date.now();
   const metaChanged = leaveDemo();
   applyOp({ put: t });
   if (cloud.state === 'pending') earlyOps.push({ put: t });
@@ -401,7 +440,7 @@ function loadLocal() {
   } catch {}
   refreshDemo();
 }
-function refreshDemo() { S.demo = !S.tx.length && !S.meta.started; demoTx = S.demo ? makeDemo() : []; }
+function refreshDemo() { dataVer++; S.demo = !S.tx.length && !S.meta.started; demoTx = S.demo ? makeDemo() : []; }
 
 async function initCloud() {
   try {
@@ -489,6 +528,7 @@ function viewOverview() {
       <div class="stat"><span class="lbl">Net cash flow</span><span class="val">${t.net > 0 ? '+' : t.net < 0 ? '−' : ''}${money(Math.abs(t.net))}</span><span class="sub">${netSub}</span></div>
       <div class="stat"><span class="lbl">Closing balance</span><span class="val">${money(close)}</span><span class="sub">All accounts, end of month</span></div>
     </div>
+    ${comingUpPanel()}
     <div class="cols">
       <section class="panel"><header><h2>Cash flow, last 6 months</h2>
         <div class="legend"><span><i class="sw in"></i>Money in</span><span><i class="sw out"></i>Money out</span></div></header>
@@ -506,11 +546,14 @@ function niceStep(x) { const p = Math.pow(10, Math.floor(Math.log10(x))); const 
 let flowData = [];
 function drawFlow() {
   const el = $('#flow'); if (!el) return;
-  const W = Math.max(260, Math.floor(el.clientWidth)), H = 230, m = { l: 46, r: 6, t: 12, b: 28 };
   flowData = []; for (let i = 5; i >= 0; i--) { const k = addMonth(S.month, -i); flowData.push({ k, ...monthTotals(k) }); }
+  drawBars(el, flowData, $('#flowTable'), 'Money in and money out for the last six months');
+}
+function drawBars(el, flowData, tableEl, label) {
+  const W = Math.max(260, Math.floor(el.clientWidth)), H = 230, m = { l: 46, r: 6, t: 12, b: 28 }, n = flowData.length;
   const max = Math.max(1, ...flowData.map(d => Math.max(d.in, d.out)));
   const step = niceStep(max / 4), top = Math.ceil(max / step) * step;
-  const ph = H - m.t - m.b, y = v => m.t + ph - v / top * ph, band = (W - m.l - m.r) / 6, bw = Math.max(6, Math.min(22, (band - 16) / 2));
+  const ph = H - m.t - m.b, y = v => m.t + ph - v / top * ph, band = (W - m.l - m.r) / n, bw = Math.max(6, Math.min(22, (band - 16) / 2));
   const bar = (x, v, c) => { if (v <= 0) return ''; const h = Math.max(1, v / top * ph), r = Math.min(4, h), y0 = m.t + ph;
     return `<path fill="var(--${c})" d="M${x},${y0}V${y0 - h + r}q0,${-r} ${r},${-r}h${bw - 2 * r}q${r},0 ${r},${r}V${y0}z"/>`; };
   let g = '';
@@ -519,18 +562,18 @@ function drawFlow() {
     const cx = m.l + band * i + band / 2;
     g += `<rect class="hl" data-i="${i}" x="${m.l + band * i + 2}" y="${m.t}" width="${band - 4}" height="${ph}" rx="6" fill="var(--sunk)" opacity="0"/>`
       + bar(cx - bw - 1, d.in, 'in') + bar(cx + 1, d.out, 'out')
-      + `<text class="${d.k === S.month ? 'sel' : ''}" x="${cx}" y="${H - 8}" text-anchor="middle">${esc(monthName(d.k, { month: 'short' }))}</text>`
+      + `<text class="${d.k === S.month ? 'sel' : ''}" x="${cx}" y="${H - 8}" text-anchor="middle">${esc(n > 6 ? monthName(d.k, { month: 'short' }).slice(0, band < 26 ? 1 : 3) : monthName(d.k, { month: 'short' }))}</text>`
       + `<rect class="hit" data-i="${i}" x="${m.l + band * i}" y="0" width="${band}" height="${H}" fill="transparent" style="cursor:pointer"/>`;
   });
-  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Money in and money out for the last six months">${g}</svg><div class="tip" hidden></div>`;
-  el._geo = { band, l: m.l, W };
-  $('#flowTable').innerHTML = `<table><tr><th>Month</th><th>Money in</th><th>Money out</th><th>Net</th></tr>${flowData.map(d => `<tr><td>${esc(monthName(d.k, { month: 'short', year: 'numeric' }))}</td><td class="num">${money(d.in)}</td><td class="num">${money(d.out)}</td><td class="num">${d.net < 0 ? '−' : ''}${money(Math.abs(d.net))}</td></tr>`).join('')}</table>`;
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(label)}">${g}</svg><div class="tip" hidden></div>`;
+  el._geo = { band, l: m.l, W }; el._data = flowData;
+  if (tableEl) tableEl.innerHTML = `<table><tr><th>Month</th><th>Money in</th><th>Money out</th><th>Net</th></tr>${flowData.map(d => `<tr><td>${esc(monthName(d.k, { month: 'short', year: 'numeric' }))}</td><td class="num">${money(d.in)}</td><td class="num">${money(d.out)}</td><td class="num">${d.net < 0 ? '−' : ''}${money(Math.abs(d.net))}</td></tr>`).join('')}</table>`;
 }
-function flowHover(i) {
-  const el = $('#flow'); if (!el) return; const tip = $('.tip', el);
+function flowHover(el, i) {
+  if (!el) return; const tip = $('.tip', el);
   el.querySelectorAll('.hl').forEach(r => r.setAttribute('opacity', String(r.dataset.i) === String(i) ? '1' : '0'));
   if (i == null) { tip.hidden = true; return; }
-  const d = flowData[i], g = el._geo;
+  const d = el._data[i], g = el._geo;
   tip.innerHTML = `<b>${esc(monthName(d.k))}</b><div class="r"><span>Money in</span><span class="num">${money(d.in)}</span></div><div class="r"><span>Money out</span><span class="num">${money(d.out)}</span></div><div class="r"><span>Net</span><span class="num">${d.net < 0 ? '−' : '+'}${money(Math.abs(d.net))}</span></div>`;
   tip.hidden = false;
   const scale = el.clientWidth / g.W, cx = (g.l + g.band * i + g.band / 2) * scale;
@@ -574,7 +617,8 @@ function viewAccounts() {
       if ((t.type === 'out' && t.acc === a.id) || (t.type === 'transfer' && t.acc === a.id)) out += t.amount;
     }
     return `<div class="acc"><div class="mid"><div><b>${esc(a.name)}</b></div>
-      <div class="muted small">${monthName(k, { month: 'short' })}: in <span class="num">${money(r2(inn))}</span> · out <span class="num">${money(r2(out))}</span></div></div>
+      <div class="muted small">${monthName(k, { month: 'short' })}: in <span class="num">${money(r2(inn))}</span> · out <span class="num">${money(r2(out))}</span></div>
+      <div class="muted small">${a.anchor ? `Balance from ${a.anchor.src === 'sms' ? 'bank SMS' : 'you'} on ${esc(shortDate(a.anchor.date))}` : 'Set the current balance with Edit'}${a.low > 0 ? ` · alert below ${money(a.low)}` : ''}</div></div>
       <span class="bal">${money(balance(a.id))}</span>
       <button type="button" class="btn sm" data-act="editAcc" data-id="${esc(a.id)}">Edit</button></div>`;
   }).join('');
@@ -582,7 +626,7 @@ function viewAccounts() {
     ${list}
     <div class="formrow" style="margin-top:14px"><button type="button" class="btn" data-act="addAcc">+ Add account</button>
     <button type="button" class="btn" data-act="add" data-type="transfer">⇄ Move money between accounts</button></div>
-    <p class="muted small" style="margin:12px 0 0">Balances count every entry up to today and beyond. Transfers move money between accounts and never count as income or spending.</p></section>`;
+    <p class="muted small" style="margin:12px 0 0">Tap Edit to set an account's current balance or a low-balance alert. Bank SMS that show your available balance keep it up to date. Transfers move money between accounts and never count as income or spending.</p></section>`;
 }
 
 const CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'AED', 'SGD', 'AUD', 'CAD', 'JPY'];
@@ -609,8 +653,9 @@ function render() {
   document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === S.tab)));
   $('#demoBanner').hidden = !S.demo || S.tab === 'assistant';
   $('#addBtn').hidden = S.tab === 'assistant';
-  $('#view').innerHTML = ({ overview: viewOverview, transactions: viewTransactions, accounts: viewAccounts, import: viewImport, assistant: viewAssistant, setup: viewSetup })[S.tab]();
+  $('#view').innerHTML = ({ overview: viewOverview, cashflow: viewCashflow, transactions: viewTransactions, accounts: viewAccounts, import: viewImport, assistant: viewAssistant, setup: viewSetup })[S.tab]();
   if (S.tab === 'overview') drawFlow();
+  if (S.tab === 'cashflow') drawYear();
   if (S.tab === 'transactions') drawTxList();
 }
 let toastT;
@@ -666,17 +711,24 @@ let editingAcc = null;
 function openAcc(a) {
   editingAcc = a || null;
   $('#accTitle').textContent = a ? 'Edit account' : 'Add account';
-  $('#a-name').value = a ? a.name : ''; $('#a-open').value = a ? a.opening || '' : '';
+  $('#a-name').value = a ? a.name : ''; $('#a-open').value = a ? balance(a.id, today()) : ''; $('#a-low').value = a && a.low > 0 ? a.low : '';
   $('#a-err').hidden = true; $('#a-del').hidden = !a; resetConfirm($('#a-del'), 'Delete');
   $('#accDlg').showModal();
 }
 $('#accForm').addEventListener('submit', e => {
   e.preventDefault();
-  const name = $('#a-name').value.trim(), raw = $('#a-open').value.trim(), opening = raw ? parseAmount(raw) : 0, err = $('#a-err');
+  const name = $('#a-name').value.trim(), raw = $('#a-open').value.trim(), cur = raw ? parseAmount(raw) : 0, err = $('#a-err');
+  const lowRaw = $('#a-low').value.trim(), low = lowRaw ? parseAmount(lowRaw) : 0;
   if (!name) { err.textContent = 'Give the account a name.'; err.hidden = false; return; }
-  if (Number.isNaN(opening)) { err.textContent = 'The balance must be a number.'; err.hidden = false; return; }
-  if (editingAcc) { editingAcc.name = name; editingAcc.opening = opening; } else S.meta.accounts.push({ id: uid(), name, opening });
+  if (Number.isNaN(cur) || Number.isNaN(low)) { err.textContent = 'Amounts must be numbers.'; err.hidden = false; return; }
+  const anchor = { bal: cur, date: today(), at: Date.now(), src: 'you' };
+  if (editingAcc) {
+    editingAcc.name = name;
+    if (cur !== balance(editingAcc.id, today())) editingAcc.anchor = anchor;
+    if (low > 0) editingAcc.low = low; else delete editingAcc.low;
+  } else S.meta.accounts.push(Object.assign({ id: uid(), name, opening: 0, anchor }, low > 0 ? { low } : {}));
   saveMeta(); $('#accDlg').close(); render(); toast('Account saved');
+  if (low > 0 && NATIVE && typeof NATIVE.hasNotifyPermission === 'function' && !NATIVE.hasNotifyPermission()) NATIVE.requestNotifyPermission();
 });
 
 /* ---------- import / export ---------- */
@@ -806,7 +858,8 @@ function parseAlert(text, fbDate, sender) {
   let date = parseDate(s);
   if (!date || (fbDate && (date > fbDate || date < addMonth(ymOf(fbDate), -2)))) date = fbDate || date || today();
   const note = who || (/transfer/i.test(s) ? 'Funds transfer' : type === 'in' ? 'Money received' : 'Card or account payment');
-  return { type, amount: r2(amount), date, note, hint: last4 ? `${bank || 'Account'} xx${last4}` : bank, ref: m ? m[1] : '', cat: guessCat(who + (/delicious/i.test(s) ? ' food' : ''), type) };
+  const bm = /(?:avl|avail(?:able)?|clear|a\/c)\.?\s*bal(?:ance)?\b[^₹]{0,40}?(?:INR|Rs\.?|₹)\s*([\d,]+(?:\.\d{1,2})?)/i.exec(s);
+  return { bal: bm ? parseFloat(bm[1].replace(/,/g, '')) : null, type, amount: r2(amount), date, note, hint: last4 ? `${bank || 'Account'} xx${last4}` : bank, ref: m ? m[1] : '', cat: guessCat(who + (/delicious/i.test(s) ? ' food' : ''), type) };
 }
 
 /* review before saving */
@@ -1038,20 +1091,25 @@ function syncSms(since, quiet) {
   if (!NATIVE || !NATIVE.hasSmsPermission()) return;
   const from = since != null ? since : +(LS.get(SMS_AT) || 0) || Date.now() - 90 * 864e5;
   let msgs = []; try { msgs = JSON.parse(NATIVE.readSms(from)); } catch {}
-  let added = 0, latest = +(LS.get(SMS_AT) || 0); const months = [];
+  let added = 0, anchored = false, latest = +(LS.get(SMS_AT) || 0); const months = [];
   for (const m of msgs) {
     latest = Math.max(latest, m.d);
     if (!/[A-Za-z]/.test(m.a || '')) continue;             // banks send from named IDs, not phone numbers
     const c = parseAlert(m.b || '', iso(new Date(m.d)), m.a);
     if (!c) continue;
     const ref = c.ref || 'sms:' + m.d;
+    if (c.bal != null && c.hint) {
+      const a = S.meta.accounts.find(x => x.id === smsAccount(c.hint));
+      if (a && (!a.anchor || a.anchor.at < m.d)) { a.anchor = { bal: c.bal, date: c.date, at: m.d, src: 'sms' }; anchored = true; }
+    }
     if (S.tx.some(t => t.ref === ref || t.ref === 'sms:' + m.d || (t.date === c.date && t.amount === c.amount && t.type === c.type && t.src !== 'sms'))) continue;
     leaveDemo();
-    S.tx.push({ id: uid(), type: c.type, amount: c.amount, date: c.date, acc: smsAccount(c.hint), cat: c.cat, note: c.note, ref, src: 'sms' });
+    S.tx.push({ id: uid(), type: c.type, amount: c.amount, date: c.date, acc: smsAccount(c.hint), cat: c.cat, note: c.note, ref, src: 'sms', at: m.d });
     months.push(ymOf(c.date)); added++;
   }
   LS.set(SMS_AT, String(latest || Date.now()));
   LS.set('cashbook.smsInfo', JSON.stringify({ at: Date.now(), added }));
+  if (anchored && !added) { metaTouched = true; persist([], true); if (S.tab !== 'import') render(); }
   if (added) { metaTouched = true; persist(months, true); S.month = months.sort().pop(); render(); toast(`${added} new ${added === 1 ? 'transaction' : 'transactions'} from SMS`); }
   else if (!quiet) { render(); toast('No new bank messages'); }
   else if (S.tab === 'import' && !R) render();
@@ -1082,8 +1140,10 @@ Write amounts the Indian way, for example ₹1,25,000. The chat shows plain text
 When you change the book, do it with the tools and then say exactly what you changed. Deleting never happens straight away: delete_transactions only proposes the deletion and the person confirms it with a button under the chat, so tell them to press Confirm. Ask before making a change you are unsure they want.
 
 How the app works, for support questions:
-- Tabs: Overview (month totals, six month cash flow chart, spending by category), Transactions (search and filter, tap an entry to edit or delete), Accounts (balances, add account, move money between accounts), Import, Ask Claude, Setup (currency, categories, monthly budgets, export CSV, download or restore a backup, erase everything).
+- Tabs: Overview (month totals, coming up payments, six month cash flow chart, spending by category), Cash flow (month-end forecast, recurring payments found automatically with phone reminders, financial year April to March), Transactions (search and filter, tap an entry to edit or delete), Accounts (balances, add account, move money between accounts), Import, Ask Claude, Setup (currency, categories, monthly budgets, export CSV, download or restore a backup, erase everything).
 - The month arrows at the top change which month every tab shows.
+- Accounts: tap Edit to set an account's current balance and a low-balance alert. Bank SMS that show the available balance keep it up to date; the phone app notifies when a balance drops below the alert.
+- A payment counts as recurring once it has appeared three times at a steady interval. Not recurring hides one.
 - Android app: it reads bank and card SMS each time it opens and adds debits and credits by itself. If SMS access is blocked, open the phone's App info for My Cashbook, tap the three dot menu, choose Allow restricted settings, then Permissions, SMS, Allow. Import has Check now and Read older messages.
 - Web version: Import can read bank alert emails from Gmail, pasted SMS text, or a statement file (Excel, CSV, PDF) and shows a review list before saving.
 - A transfer between the person's own accounts should be one Transfer entry, not a money out plus a money in.
@@ -1104,7 +1164,14 @@ function aiSnapshot() {
       const e = Object.entries(by).sort((x, y) => y[1] - x[1]); if (e.length) lines.push(`Spending by category in ${k}: ` + e.map(([c, v]) => `${c} ${v}`).join('; '));
     }
     lines.push(`Entries in the book: ${S.tx.length}.`);
+    for (const a of S.meta.accounts) if (a.low > 0) lines.push(`Low-balance alert on ${a.name}: below ${a.low}.`);
   }
+  try {
+    const f = forecast();
+    lines.push(`Forecast for ${ymOf(f.td)}: balance today ${f.now}; regular income still to come ${f.recIn}; recurring payments still due ${f.recOut}; day-to-day spending about ${f.daily} a day for ${f.left} more days; expected balance on ${f.end}: ${f.expected}.`);
+    const rec = recurring();
+    if (rec.length) lines.push('Recurring: ' + rec.slice(0, 20).map(r => `${r.name} (${r.type === 'in' ? 'income' : 'payment'}, ${r.label.toLowerCase()}, about ${r.amount}, next ${r.next}${r.late ? `, late by ${r.late} days` : ''})`).join('; '));
+  } catch {}
   return lines.join('\n');
 }
 function aiAccount(name, fallback) {
@@ -1268,11 +1335,211 @@ if (NATIVE) window.onDriveBackup = msg => {
   toast(msg || (driveStatus().drive ? 'Backed up to Google Drive' : 'Backed up'));
 };
 
+/* ---------- cash flow planning: recurring payments, forecast, alerts, financial year ---------- */
+const DAY = 864e5;
+const parseD = d => { const [y, m, dd] = d.split('-').map(Number); return Date.UTC(y, m - 1, dd); };
+const dayDiff = (a, b) => Math.round((parseD(b) - parseD(a)) / DAY);
+const addDays = (d, n) => { const x = new Date(parseD(d) + n * DAY); return `${x.getUTCFullYear()}-${pad(x.getUTCMonth() + 1)}-${pad(x.getUTCDate())}`; };
+const lastDay = k => { const [y, m] = k.split('-').map(Number); return `${k}-${pad(new Date(Date.UTC(y, m, 0)).getUTCDate())}`; };
+const monthDay = (k, day) => `${k}-${pad(Math.min(day, +lastDay(k).slice(8)))}`;
+const median = a => { const s = [...a].sort((x, y) => x - y), n = s.length; return n ? (n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2) : 0; };
+const normKey = s => String(s || '').toLowerCase().replace(/\d{3,}/g, ' ').replace(/[^a-z@.]+/g, ' ').replace(/\s+/g, ' ').trim();
+const shortDate = d => { const [y, m, dd] = d.split('-').map(Number); return new Date(y, m - 1, dd).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }); };
+const signed = v => `${v < 0 ? '−' : v > 0 ? '+' : ''}${money(Math.abs(v))}`;
+const ordinal = n => n + (n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th');
+const dueText = d => { const n = dayDiff(today(), d); return n === 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`; };
+const FREQS = [{ p: 7, tol: 1, label: 'Weekly', months: 0 }, { p: 14, tol: 2, label: 'Every 2 weeks', months: 0 }, { p: 30.4, tol: 4, label: 'Monthly', months: 1 },
+  { p: 91, tol: 9, label: 'Every 3 months', months: 3 }, { p: 365, tol: 20, label: 'Yearly', months: 12 }];
+let recurCache = null;
+const recurKey = t => t.type + '|' + (normKey(t.note) || 'cat:' + String(t.cat || '').toLowerCase());
+const nextAfter = (r, d) => r.months ? monthDay(addMonth(ymOf(d), r.months), r.day) : addDays(d, r.p);
+
+/* Payments (and income) that repeat at a steady interval, found from the last ~13 months of entries. */
+function recurring() {
+  const td = today(), ver = `${dataVer}|${S.demo}|${td}|${(S.meta.recurIgnore || []).join(',')}`;
+  if (recurCache && recurCache.ver === ver) return recurCache.list;
+  const since = addDays(td, -400), groups = {}, ignore = new Set(S.meta.recurIgnore || []), list = [];
+  for (const t of rows()) if (t.type !== 'transfer' && t.date >= since && t.date <= td) (groups[recurKey(t)] = groups[recurKey(t)] || []).push(t);
+  for (const [key, items] of Object.entries(groups)) {
+    if (ignore.has(key)) continue;
+    const dates = [...new Set(items.map(t => t.date))].sort(); if (dates.length < 3) continue;
+    const gaps = dates.slice(1).map((d, i) => dayDiff(dates[i], d)), g = median(gaps);
+    const f = FREQS.find(x => Math.abs(g - x.p) <= x.tol); if (!f) continue;
+    if (gaps.filter(x => Math.abs(x - f.p) <= f.tol + 1).length / gaps.length < 0.7) continue;
+    const amts = items.map(t => t.amount), amt = median(amts), spread = (Math.max(...amts) - Math.min(...amts)) / amt;
+    if (spread > 0.6) continue;
+    const r = { key, type: items[0].type, p: f.p, label: f.label, months: f.months, day: Math.round(median(dates.map(d => +d.slice(8)))) };
+    const last = dates[dates.length - 1], next = nextAfter(r, last), late = dayDiff(next, td);
+    if (late > Math.max(3, f.p * 0.5)) continue;                 // it has stopped happening
+    const recent = items.filter(t => t.date === last).pop();
+    list.push(Object.assign(r, { name: recent.note || recent.cat || 'Payment', cat: recent.cat || '', acc: recent.acc, amount: r2(amt), varies: spread > 0.1,
+      last, next, late: late > 0 ? late : 0, count: dates.length, ids: new Set(items.map(t => t.id)) }));
+  }
+  list.sort((a, b) => a.next.localeCompare(b.next));
+  recurCache = { ver, list };
+  return list;
+}
+/* Expected occurrences between two dates. A late payment counts once, on `from`. */
+function occurrences(from, to) {
+  const out = [];
+  for (const r of recurring()) {
+    let d = r.next, guard = 0;
+    if (d < from) { out.push({ r, date: from, late: true }); d = nextAfter(r, d); }
+    while (d <= to && guard++ < 60) { if (d >= from) out.push({ r, date: d }); d = nextAfter(r, d); }
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date));
+}
+function forecast() {
+  const td = today(), k = ymOf(td), end = lastDay(k), occ = occurrences(td, end), rec = recurring();
+  let recIn = 0, recOut = 0; for (const o of occ) { if (o.r.type === 'in') recIn += o.r.amount; else recOut += o.r.amount; }
+  const recIds = new Set(); for (const r of rec) r.ids.forEach(id => recIds.add(id));
+  const all = rows(), first = all.reduce((m, t) => (!m || t.date < m ? t.date : m), '');
+  let from = addMonth(k, -3) + '-01', upto = lastDay(addMonth(k, -1));
+  if (first > from) from = first;
+  if (!first || from > upto) { from = k + '-01'; upto = td; }       // a new book: use this month so far
+  let spent = 0; for (const t of all) if (t.type === 'out' && t.date >= from && t.date <= upto && !recIds.has(t.id)) spent += t.amount;
+  const daily = spent / Math.max(1, dayDiff(from, upto) + 1), left = dayDiff(td, end), variable = r2(daily * left);
+  const now = totalBalance(td), m = monthTotals(k);
+  return { td, end, now, recIn: r2(recIn), recOut: r2(recOut), daily: r2(daily), left, variable, occ,
+    expected: r2(now + recIn - recOut - variable), netSoFar: m.net, netExpected: r2(m.net + recIn - recOut - variable) };
+}
+
+/* low-balance alerts, phone reminders */
+let afterT = 0;
+function afterChange() { clearTimeout(afterT); afterT = setTimeout(() => { checkLowBalances(); syncReminders(); syncLowRules(); }, 300); }
+const accDigits = a => Object.entries(S.meta.accMap || {}).filter(([, id]) => id === a.id).map(([h]) => (/(\d{3,6})$/.exec(h) || [])[1]).filter(Boolean);
+const canNotify = () => !!(NATIVE && typeof NATIVE.notifyNow === 'function');
+function checkLowBalances() {
+  if (S.demo) return;
+  const al = Object.assign({}, S.meta.alerted || {}); let changed = false;
+  for (const a of S.meta.accounts) {
+    const b = balance(a.id, today()), below = a.low > 0 && b < a.low;
+    if (below && !al[a.id]) {
+      al[a.id] = 1; changed = true;
+      const msg = `${a.name} is down to ${money(b)}, below your ${money(a.low)} alert.`;
+      toast(msg);
+      if (canNotify() && !accDigits(a).length) NATIVE.notifyNow('Low balance', msg);   // SMS accounts are alerted by the phone itself
+    } else if (!below && al[a.id]) { delete al[a.id]; changed = true; }
+  }
+  if (changed) { S.meta.alerted = al; saveMeta(); }
+}
+function syncLowRules() {
+  if (!NATIVE || typeof NATIVE.setLowRules !== 'function') return;
+  const rules = [];
+  for (const a of S.meta.accounts) if (a.low > 0) for (const d of accDigits(a)) rules.push({ last: d.slice(-4), name: a.name, low: a.low });
+  const js = JSON.stringify(rules);
+  if (LS.get('cashbook.lowRules') !== js) { LS.set('cashbook.lowRules', js); NATIVE.setLowRules(js); }
+}
+function syncReminders() {
+  if (!NATIVE || typeof NATIVE.setReminders !== 'function') return;
+  const list = [], now = Date.now();
+  const at9 = d => { const [y, m, dd] = d.split('-').map(Number); return new Date(y, m - 1, dd, 9, 0, 0).getTime(); };
+  if (S.meta.remind && !S.demo) for (const o of occurrences(today(), addDays(today(), 21))) {
+    if (o.r.type !== 'out' || o.late) continue;
+    let at = at9(addDays(o.date, -1)), when = 'tomorrow';
+    if (at <= now) { at = at9(o.date); when = 'today'; }
+    if (at <= now) continue;
+    list.push({ at, title: `${o.r.name} due ${when}`, text: `About ${money(o.r.amount)} from ${accName(o.r.acc)}, expected ${shortDate(o.date)}.` });
+  }
+  const js = JSON.stringify(list.slice(0, 40));
+  if (LS.get('cashbook.reminders') !== js) { LS.set('cashbook.reminders', js); NATIVE.setReminders(js); }
+}
+
+/* views */
+function comingUpPanel() {
+  if (S.month !== ymOf(today())) return '';
+  const f = forecast(), soon = occurrences(today(), addDays(today(), 7)).filter(o => o.r.type === 'out').slice(0, 4);
+  const low = S.demo ? [] : S.meta.accounts.filter(a => a.low > 0 && balance(a.id, today()) < a.low);
+  return `<section class="panel"><header><h2>Coming up</h2><button type="button" class="linkbtn" data-act="tab" data-tab="cashflow">Cash flow plan</button></header>
+    ${low.map(a => `<div class="alertrow">▲ ${esc(a.name)} is at ${money(balance(a.id, today()))}, below your ${money(a.low)} alert</div>`).join('')}
+    <div class="fc"><div class="fr total"><span>Expected balance on ${shortDate(f.end)}</span><span class="num">${money(f.expected)}</span></div>
+    ${soon.map(o => `<div class="fr"><span>${esc(o.r.name)} <span class="muted small">${o.late ? `late by ${o.r.late} ${o.r.late === 1 ? 'day' : 'days'}` : dueText(o.date)}</span></span><span class="num">−${o.r.varies ? '≈' : ''}${money(o.r.amount)}</span></div>`).join('')}</div>
+    ${soon.length ? '' : '<p class="muted small">No recurring payments due in the next 7 days.</p>'}</section>`;
+}
+function forecastPanel() {
+  const f = forecast(), lowSum = S.meta.accounts.reduce((s, a) => s + (a.low > 0 ? a.low : 0), 0);
+  const unknown = S.demo ? [] : S.meta.accounts.filter(a => !a.anchor && !a.opening && S.tx.some(t => t.acc === a.id || t.to === a.id)).map(a => a.name);
+  const warn = f.expected < 0 ? `At this pace your accounts go below zero by ${shortDate(f.end)}.` : lowSum && f.expected < lowSum ? `That is below the ${money(lowSum)} total of your low-balance alerts.` : '';
+  return `<section class="panel"><header><h2>Month-end forecast</h2><span class="muted small">${monthName(ymOf(f.td))}</span></header>
+    <div class="fc">
+      <div class="fr"><span>Balance today, all accounts</span><span class="num">${money(f.now)}</span></div>
+      <div class="fr"><span>Regular income still to come</span><span class="num">+${money(f.recIn)}</span></div>
+      <div class="fr"><span>Recurring payments still due</span><span class="num">−${money(f.recOut)}</span></div>
+      <div class="fr"><span>Day-to-day spending, ${f.left} ${f.left === 1 ? 'day' : 'days'} left<small class="muted">About ${money(f.daily)} a day</small></span><span class="num">−${money(f.variable)}</span></div>
+      <div class="fr total"><span>Expected balance on ${shortDate(f.end)}</span><span class="num">${money(f.expected)}</span></div>
+    </div>
+    <p class="muted small">Net cash flow this month: ${signed(f.netSoFar)} so far, about ${signed(f.netExpected)} by month end. Day-to-day spending is your average over the last three months, leaving out recurring payments.</p>
+    ${warn ? `<p class="err">${esc(warn)}</p>` : ''}
+    ${unknown.length ? `<p class="muted small">Set the current balance of ${esc(unknown.slice(0, 2).join(' and '))}${unknown.length > 2 ? ` and ${unknown.length - 2} more` : ''} in Accounts to make this exact.</p>` : ''}</section>`;
+}
+function recurRow(r) {
+  const n = dayDiff(today(), r.next);
+  const chip = r.late ? `<span class="chip2 bad">Late by ${r.late} ${r.late === 1 ? 'day' : 'days'}</span>` : n <= 3 ? `<span class="chip2 soon">${n === 0 ? 'Due today' : n === 1 ? 'Due tomorrow' : `Due in ${n} days`}</span>` : `<span class="chip2">Next ${shortDate(r.next)}</span>`;
+  const when = r.months === 1 ? `Monthly, around the ${ordinal(r.day)}` : r.label;
+  return `<div class="rc"><div class="mid"><div><b>${esc(r.name)}</b></div><div class="muted small">${esc(when)} · ${r.type === 'in' ? 'into' : 'from'} ${esc(accName(r.acc))} · seen ${r.count} times</div>
+      <button type="button" class="linkbtn small" data-act="recurIgnore" data-key="${esc(r.key)}">Not recurring</button></div>
+    <div class="right"><span class="num">${r.type === 'in' ? '+' : '−'}${r.varies ? '≈' : ''}${money(r.amount)}</span>${chip}</div></div>`;
+}
+function recurPanel() {
+  const rec = recurring(), outs = rec.filter(r => r.type === 'out'), ins = rec.filter(r => r.type === 'in');
+  const monthly = r2(outs.reduce((s, r) => s + r.amount * 30.4 / r.p, 0)), hidden = (S.meta.recurIgnore || []).length;
+  let rem = '';
+  if (NATIVE && typeof NATIVE.setReminders === 'function') rem = S.meta.remind
+    ? `<div class="banner"><p>Phone reminders are on. You get a notification at 9 am the day before each payment.</p><button type="button" class="btn sm" data-act="remindOff">Turn off</button></div>`
+    : `<div class="banner"><p>Get a phone notification at 9 am the day before each payment is due.</p><button type="button" class="btn sm" data-act="remindOn">Turn on reminders</button></div>`;
+  return `<section class="panel"><header><h2>Recurring payments</h2>${outs.length ? `<span class="muted small">About ${money(monthly)} a month</span>` : ''}</header>
+    ${outs.length ? outs.map(recurRow).join('') : '<div class="empty">No regular payments found yet. A payment shows up here once it has appeared three times at a steady interval.</div>'}
+    ${ins.length ? `<h3 class="sub">Regular income</h3>${ins.map(recurRow).join('')}` : ''}
+    ${rem}
+    ${hidden ? `<p class="muted small">${hidden} hidden as not recurring. <button type="button" class="linkbtn small" data-act="recurReset">Show them again</button></p>` : ''}</section>`;
+}
+let fyY = null, yearData = [];
+const fyOf = k => { const [y, m] = k.split('-').map(Number); return m >= 4 ? y : y - 1; };
+const fyLabel = y => `FY ${y}–${pad((y + 1) % 100)}`;
+function yearPanel() {
+  const y = fyY, cur = ymOf(today()), fyMonths = y0 => Array.from({ length: 12 }, (_, i) => addMonth(`${y0}-04`, i));
+  yearData = fyMonths(y).map(k => ({ k, ...monthTotals(k), close: totalBalance(lastDay(k)) }));
+  const sum = (arr, f) => r2(arr.reduce((s, d) => s + d[f], 0));
+  const tin = sum(yearData, 'in'), tout = sum(yearData, 'out'), net = r2(tin - tout), rate = tin > 0 ? Math.round(net / tin * 100) : null;
+  const prev = fyMonths(y - 1).map(monthTotals), pin = sum(prev, 'in'), pout = sum(prev, 'out'), pnet = r2(pin - pout);
+  const from = `${y}-04-01`, to = `${y + 1}-03-31`, by = {};
+  for (const t of rows()) if (t.type === 'out' && t.date >= from && t.date <= to) by[t.cat || 'Uncategorised'] = r2((by[t.cat || 'Uncategorised'] || 0) + t.amount);
+  const cats = Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 6), top = cats.length ? cats[0][1] : 1;
+  const firstK = ymOf(rows().reduce((m, t) => (!m || t.date < m ? t.date : m), '') || today());
+  const table = yearData.map(d => {
+    const empty = (d.k > cur || d.k < firstK) && !d.in && !d.out;
+    return `<tr><td>${esc(monthName(d.k, { month: 'short', year: '2-digit' }))}</td>${empty ? '<td colspan="4" class="muted">—</td>' : `<td class="num">${money(d.in)}</td><td class="num">${money(d.out)}</td><td class="num">${signed(d.net)}</td><td class="num">${money(d.close)}</td>`}</tr>`;
+  }).join('');
+  return `<section class="panel"><header><h2>Financial year</h2>
+      <div class="monthnav sm" role="group" aria-label="Financial year"><button type="button" data-act="fy" data-d="-1" aria-label="Previous year">‹</button><span>${fyLabel(y)}</span><button type="button" data-act="fy" data-d="1" aria-label="Next year">›</button></div></header>
+    <div class="ystats">
+      <div><span class="lbl"><i class="sw in"></i> Money in</span><span class="num">${money(tin)}</span></div>
+      <div><span class="lbl"><i class="sw out"></i> Money out</span><span class="num">${money(tout)}</span></div>
+      <div><span class="lbl">Net cash flow</span><span class="num">${signed(net)}</span></div>
+      <div><span class="lbl">Saved</span><span class="num">${rate === null ? '—' : rate + '%'}</span></div>
+    </div>
+    <p class="muted small">April to March.${pin || pout ? ` Net cash flow is ${money(Math.abs(r2(net - pnet)))} ${net >= pnet ? 'better' : 'worse'} than ${fyLabel(y - 1)}.` : ''} Tap a month to open it.</p>
+    <div class="chart" id="yearChart"></div>
+    <div class="scroll"><table><tr><th>Month</th><th>In</th><th>Out</th><th>Net</th><th>Closing balance</th></tr>${table}</table></div>
+    ${cats.length ? `<h3 class="sub">Where it went this year</h3><div class="cats" style="margin-top:8px">${cats.map(([c, v]) => `<div class="cat"><div class="row"><span class="name">${esc(c)}</span><span class="num">${money(v)} · ${tout ? Math.round(v / tout * 100) : 0}%</span></div><div class="track"><i style="width:${Math.max(1, v / top * 100)}%"></i></div></div>`).join('')}</div>` : ''}</section>`;
+}
+function viewCashflow() {
+  if (fyY == null) fyY = fyOf(S.month);
+  return `<div class="stack"><div class="cols">${forecastPanel()}${recurPanel()}</div>${yearPanel()}</div>`;
+}
+function drawYear() { const el = $('#yearChart'); if (el) drawBars(el, yearData, null, 'Money in and money out for each month of the financial year'); }
+if (NATIVE) window.onNotifyPermission = ok => {
+  if (ok && LS.get('cashbook.wantRemind')) { S.meta.remind = true; saveMeta(); toast('Reminders turned on'); }
+  else if (!ok) toast('Notifications are blocked. Allow them for My Cashbook in the phone\'s Settings, then try again.');
+  try { localStorage.removeItem('cashbook.wantRemind'); } catch {}
+  render();
+};
+
 /* ---------- events ---------- */
 document.addEventListener('click', e => {
   const seg = e.target.closest('#f-type button'); if (seg) return setType(seg.dataset.type, null);
   const tab = e.target.closest('#tabs button'); if (tab) { S.tab = tab.dataset.tab; LS.set('cashbook.tab', S.tab); return render(); }
-  const hit = e.target.closest('.hit'); if (hit) { S.month = flowData[+hit.dataset.i].k; return render(); }
+  const hit = e.target.closest('.hit'); if (hit) { const ch = hit.closest('.chart'); S.month = ch._data[+hit.dataset.i].k; if (ch.id === 'yearChart') S.tab = 'overview'; return render(); }
   const b = e.target.closest('[data-act]'); if (!b) return;
   const act = b.dataset.act, find = id => rows().find(t => t.id === id);
   if (act === 'month') { S.month = addMonth(S.month, +b.dataset.d); render(); }
@@ -1295,6 +1562,14 @@ document.addEventListener('click', e => {
   else if (act === 'exportCsv') download(`cashbook-${today()}.csv`, toCsv());
   else if (act === 'exportJson') download(`cashbook-backup-${today()}.json`, JSON.stringify({ meta: S.meta, tx: S.tx }, null, 1));
   else if (act === 'import') $('#importFile').click();
+  else if (act === 'recurIgnore') { S.meta.recurIgnore = [...(S.meta.recurIgnore || []), b.dataset.key]; saveMeta(); render(); toast('Hidden. It no longer counts as recurring.'); }
+  else if (act === 'recurReset') { S.meta.recurIgnore = []; saveMeta(); render(); }
+  else if (act === 'fy') { fyY += +b.dataset.d; render(); }
+  else if (act === 'remindOn') {
+    if (NATIVE.hasNotifyPermission()) { S.meta.remind = true; saveMeta(); render(); toast('Reminders turned on'); }
+    else { LS.set('cashbook.wantRemind', '1'); NATIVE.requestNotifyPermission(); }
+  }
+  else if (act === 'remindOff') { S.meta.remind = false; saveMeta(); render(); toast('Reminders turned off'); }
   else if (act === 'driveOn') NATIVE.chooseDriveBackup();
   else if (act === 'driveNow') { if (!S.tx.length && !S.meta.started) return toast('Add an entry first. There is nothing to back up yet.'); snapshotNative(); toast('Backing up…'); NATIVE.driveBackupNow(); }
   else if (act === 'driveOff') { NATIVE.stopDriveBackup(); render(); toast('Google Drive backup turned off'); }
@@ -1360,16 +1635,17 @@ document.addEventListener('change', e => {
     saveMeta(); toast('Budget saved');
   }
 });
-document.addEventListener('pointermove', e => { const h = e.target.closest && e.target.closest('.hit'); if (h) flowHover(+h.dataset.i); else if ($('#flow .tip:not([hidden])')) flowHover(null); });
+document.addEventListener('pointermove', e => { const h = e.target.closest && e.target.closest('.hit'); if (h) flowHover(h.closest('.chart'), +h.dataset.i); else document.querySelectorAll('.chart .tip:not([hidden])').forEach(t => flowHover(t.closest('.chart'), null)); });
 document.querySelectorAll('dialog').forEach(d => d.addEventListener('click', e => { if (e.target === d) d.close(); }));
 let lastW = 0;
-new ResizeObserver(() => { const el = $('#flow'); if (el && Math.abs(el.clientWidth - lastW) > 4) { lastW = el.clientWidth; drawFlow(); } }).observe($('#view'));
+new ResizeObserver(() => { const el = $('#flow') || $('#yearChart'); if (el && Math.abs(el.clientWidth - lastW) > 4) { lastW = el.clientWidth; drawFlow(); drawYear(); } }).observe($('#view'));
 
 /* ---------- start ---------- */
 loadLocal();
-const savedTab = LS.get('cashbook.tab'); if (['overview', 'transactions', 'accounts', 'import', 'assistant', 'setup'].includes(savedTab)) S.tab = savedTab;
+const savedTab = LS.get('cashbook.tab'); if (['overview', 'cashflow', 'transactions', 'accounts', 'import', 'assistant', 'setup'].includes(savedTab)) S.tab = savedTab;
 render();
 initCloud();
+afterChange();
 if (NATIVE) {
   if (S.tx.length || S.meta.started) snapshotNative();
   if (NATIVE.hasSmsPermission()) syncSms(null, true);

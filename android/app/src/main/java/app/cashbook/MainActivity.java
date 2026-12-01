@@ -33,7 +33,7 @@ import java.nio.charset.StandardCharsets;
 
 /** Shows the cashbook page and gives it two things a web page cannot do: read SMS and save files. */
 public class MainActivity extends Activity {
-    private static final int REQ_SMS = 1, REQ_FILE = 2, REQ_DRIVE = 3;
+    private static final int REQ_SMS = 1, REQ_FILE = 2, REQ_DRIVE = 3, REQ_NOTIFY = 4;
     private static final String ORIGIN = "https://cashbook.app.local/";
     private WebView web;
     private ValueCallback<Uri[]> fileCallback;
@@ -42,6 +42,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        Notifier.ensureChannel(this);
         web = new WebView(this);
         setContentView(web);
         WebSettings s = web.getSettings();
@@ -127,6 +128,7 @@ public class MainActivity extends Activity {
 
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
+        if (code == REQ_NOTIFY) js("window.onNotifyPermission&&window.onNotifyPermission(" + Notifier.allowed(this) + ")");
         if (code == REQ_SMS) js("window.onSmsPermission&&window.onSmsPermission(" + canReadSms() + ")");
     }
 
@@ -206,6 +208,28 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void stopDriveBackup() { Backup.stop(getApplicationContext()); }
+
+        @JavascriptInterface
+        public boolean hasNotifyPermission() { return Notifier.allowed(getApplicationContext()); }
+
+        @JavascriptInterface
+        public void requestNotifyPermission() {
+            if (Build.VERSION.SDK_INT < 33) { js("window.onNotifyPermission&&window.onNotifyPermission(true)"); return; }
+            runOnUiThread(() -> requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFY));
+        }
+
+        @JavascriptInterface
+        public void notifyNow(String title, String text) { Notifier.show(getApplicationContext(), ("n" + title + text).hashCode(), title, text); }
+
+        /** Payment reminders as JSON [{at: epoch ms, title, text}]; replaces the previous list. */
+        @JavascriptInterface
+        public void setReminders(String json) { Notifier.setReminders(getApplicationContext(), json); }
+
+        /** Low-balance rules for bank SMS as JSON [{last: account digits, name, low}]. */
+        @JavascriptInterface
+        public void setLowRules(String json) {
+            getApplicationContext().getSharedPreferences("lowrules", MODE_PRIVATE).edit().putString("list", json).apply();
+        }
 
         /** Saves text as a file in Downloads. Returns where it went, or "" on failure. */
         @JavascriptInterface
