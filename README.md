@@ -18,7 +18,9 @@ it also keeps a private copy in your account so the book follows you across devi
 
 `MyCashbook.apk` is the same cashbook as a phone app. With SMS permission it reads
 bank and card messages from the inbox each time it opens and adds every debit or
-credit as a transaction. Everything stays on the phone.
+credit as a transaction. Everything stays on the phone unless you turn on
+Google Drive backup (Setup), which updates one backup file in your Drive every
+hour when something has changed. Drive keeps the file's earlier versions.
 
 Source is in `android/` (a WebView around `index.html` plus a small SMS bridge).
 Build with `gradle assembleRelease` inside `android/`, with the Android SDK installed.

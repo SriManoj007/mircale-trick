@@ -33,7 +33,7 @@ import java.nio.charset.StandardCharsets;
 
 /** Shows the cashbook page and gives it two things a web page cannot do: read SMS and save files. */
 public class MainActivity extends Activity {
-    private static final int REQ_SMS = 1, REQ_FILE = 2;
+    private static final int REQ_SMS = 1, REQ_FILE = 2, REQ_DRIVE = 3;
     private static final String ORIGIN = "https://cashbook.app.local/";
     private WebView web;
     private ValueCallback<Uri[]> fileCallback;
@@ -106,6 +106,20 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onStop() {
+        super.onStop();
+        // Safety net for phones that delay background jobs: copy on leaving the app if the last copy is old.
+        if (Backup.isOn(this) && System.currentTimeMillis() - Backup.prefs(this).getLong("last", 0) > Backup.HOUR) {
+            Context app = getApplicationContext();
+            new Thread(() -> Backup.run(app, false)).start();
+        }
+    }
+
+    private void driveDone(String err) {
+        js("window.onDriveBackup&&window.onDriveBackup(" + JSONObject.quote(err == null ? "" : err) + ")");
+    }
+
+    @Override
     protected void onDestroy() {
         if (smsReceiver != null) { try { unregisterReceiver(smsReceiver); } catch (Exception ignored) { } }
         super.onDestroy();
@@ -118,6 +132,21 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onActivityResult(int code, int result, Intent data) {
+        if (code == REQ_DRIVE) {
+            Uri u = result == RESULT_OK && data != null ? data.getData() : null;
+            if (u == null) { driveDone("cancelled"); return; }
+            try {
+                getContentResolver().takePersistableUriPermission(u,
+                        data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION));
+            } catch (SecurityException e) {
+                driveDone("That place does not allow the app to keep writing to it. Choose Google Drive instead.");
+                return;
+            }
+            Backup.setTarget(this, u);
+            Context app = getApplicationContext();
+            new Thread(() -> driveDone(Backup.run(app, true))).start();
+            return;
+        }
         if (code != REQ_FILE || fileCallback == null) return;
         Uri u = result == RESULT_OK && data != null ? data.getData() : null;
         fileCallback.onReceiveValue(u == null ? null : new Uri[]{u});
@@ -150,6 +179,33 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) { }
             return out.toString();
         }
+
+        /** The page's whole book, written on every change so the hourly backup can copy it. */
+        @JavascriptInterface
+        public void saveSnapshot(String json) {
+            try { Backup.saveSnapshot(getApplicationContext(), json); } catch (Exception ignored) { }
+        }
+
+        @JavascriptInterface
+        public void chooseDriveBackup() {
+            runOnUiThread(() -> {
+                Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("application/json").putExtra(Intent.EXTRA_TITLE, "MyCashbook-backup.json");
+                try { startActivityForResult(i, REQ_DRIVE); } catch (Exception e) { driveDone("This phone has no file picker to choose a backup place."); }
+            });
+        }
+
+        @JavascriptInterface
+        public String driveBackupStatus() { return Backup.status(getApplicationContext()); }
+
+        @JavascriptInterface
+        public void driveBackupNow() {
+            Context app = getApplicationContext();
+            new Thread(() -> driveDone(Backup.run(app, true))).start();
+        }
+
+        @JavascriptInterface
+        public void stopDriveBackup() { Backup.stop(getApplicationContext()); }
 
         /** Saves text as a file in Downloads. Returns where it went, or "" on failure. */
         @JavascriptInterface

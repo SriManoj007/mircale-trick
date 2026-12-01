@@ -346,7 +346,7 @@ const cloud = { col: null, state: 'pending' };   // pending | on | off
 let earlyOps = [];                               // edits made before the cloud copy answered
 const writers = {};
 
-function saveLocal() { LS.set(KEY, JSON.stringify({ meta: S.meta, tx: S.tx })); }
+function saveLocal() { LS.set(KEY, JSON.stringify({ meta: S.meta, tx: S.tx })); snapshotNative(); }
 function setSync(s, text) { const el = $('#sync'); el.dataset.s = s; el.lastElementChild.textContent = text; }
 function docBody(key) {
   if (key === 'meta') return S.meta;
@@ -597,6 +597,7 @@ function viewSetup() {
       <form class="formrow" data-form="addCat" data-kind="in"><input type="text" id="s-newcat-in" maxlength="30" placeholder="New category"><button class="btn sm">Add</button></form></div>
     <div class="sec"><h3>Monthly budgets</h3><p>Set a limit for any spending category. The overview shows how much is left, and flags a category once you go over. Leave blank for no budget.</p>
       <div class="budgets">${S.meta.categories.out.map((c, i) => `<label>${esc(c)}<input type="text" inputmode="decimal" id="s-bud-${i}" data-bud="${esc(c)}" value="${S.meta.budgets[c] || ''}" placeholder="No limit"></label>`).join('')}</div></div>
+    ${hasDrive() ? driveCard() : ''}
     <div class="sec"><h3>Your data</h3><p>Export a spreadsheet-ready CSV, or a full backup you can restore later. Restoring a backup replaces the whole book. To bring in bank alerts or statements, use the Import tab.</p>
       <div class="formrow"><button type="button" class="btn" data-act="exportCsv">Export CSV</button><button type="button" class="btn" data-act="exportJson">Download backup</button>
       <button type="button" class="btn" data-act="import">Restore backup</button><button type="button" class="btn danger" data-act="wipe" id="wipeBtn">Erase everything</button></div></div>
@@ -1240,6 +1241,33 @@ function viewAssistant() {
   AI.ready = true; if (S.tab === 'assistant') render();
 })();
 
+
+/* ---------- phone app: hourly backup to Google Drive ---------- */
+function snapshotNative() {
+  if (!window.CashbookNative || typeof window.CashbookNative.saveSnapshot !== 'function') return;
+  try { window.CashbookNative.saveSnapshot(JSON.stringify({ app: 'My Cashbook', savedAt: new Date().toISOString(), meta: S.meta, tx: S.tx })); } catch {}
+}
+const hasDrive = () => !!(NATIVE && typeof NATIVE.driveBackupStatus === 'function');
+function driveStatus() { try { return JSON.parse(NATIVE.driveBackupStatus()); } catch { return { on: false }; } }
+const whenIN = ms => new Date(ms).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+function driveCard() {
+  const st = driveStatus();
+  if (!st.on) return `<div class="sec"><h3>Google Drive backup</h3>
+    <p>Saves a copy of your book to Google Drive every hour, whenever something has changed. Tap Turn on, open the menu (☰) on the screen that appears, choose Drive, pick a folder and tap Save.</p>
+    <button type="button" class="btn primary" data-act="driveOn">Turn on</button></div>`;
+  const place = st.drive ? 'Google Drive' : 'the place you chose';
+  return `<div class="sec"><h3>Google Drive backup</h3>
+    <p>On. Every hour, if anything changed, the app updates <b>${esc(st.name)}</b> in ${place}. ${st.last ? `Last backup ${esc(whenIN(st.last))}.` : 'No backup yet.'}</p>
+    ${st.error ? `<p class="err">${esc(st.error)}</p>` : ''}
+    <p>${st.drive ? 'Drive keeps earlier versions of the file: in Drive, open the file\'s menu and choose Manage versions to get an older copy. ' : ''}To restore, tap Restore backup below and pick the file${st.drive ? ' from Drive' : ''}.</p>
+    <div class="formrow"><button type="button" class="btn" data-act="driveNow">Back up now</button><button type="button" class="btn" data-act="driveOn">Change file</button><button type="button" class="btn danger" data-act="driveOff">Turn off</button></div></div>`;
+}
+if (NATIVE) window.onDriveBackup = msg => {
+  if (msg === 'cancelled') return;
+  render();
+  toast(msg || (driveStatus().drive ? 'Backed up to Google Drive' : 'Backed up'));
+};
+
 /* ---------- events ---------- */
 document.addEventListener('click', e => {
   const seg = e.target.closest('#f-type button'); if (seg) return setType(seg.dataset.type, null);
@@ -1267,6 +1295,9 @@ document.addEventListener('click', e => {
   else if (act === 'exportCsv') download(`cashbook-${today()}.csv`, toCsv());
   else if (act === 'exportJson') download(`cashbook-backup-${today()}.json`, JSON.stringify({ meta: S.meta, tx: S.tx }, null, 1));
   else if (act === 'import') $('#importFile').click();
+  else if (act === 'driveOn') NATIVE.chooseDriveBackup();
+  else if (act === 'driveNow') { if (!S.tx.length && !S.meta.started) return toast('Add an entry first. There is nothing to back up yet.'); snapshotNative(); toast('Backing up…'); NATIVE.driveBackupNow(); }
+  else if (act === 'driveOff') { NATIVE.stopDriveBackup(); render(); toast('Google Drive backup turned off'); }
   else if (act === 'aiIdea') aiAsk(b.textContent);
   else if (act === 'aiStop') { if (AI.ctl) AI.ctl.abort(); }
   else if (act === 'aiNew') { AI.chat = []; AI.apiMsgs = []; AI.pendingDelete = null; AI.err = ''; render(); }
@@ -1340,6 +1371,7 @@ const savedTab = LS.get('cashbook.tab'); if (['overview', 'transactions', 'accou
 render();
 initCloud();
 if (NATIVE) {
+  if (S.tx.length || S.meta.started) snapshotNative();
   if (NATIVE.hasSmsPermission()) syncSms(null, true);
   else if (!LS.get(SMS_ASKED)) { LS.set(SMS_ASKED, '1'); NATIVE.requestSmsPermission(); }
 }
