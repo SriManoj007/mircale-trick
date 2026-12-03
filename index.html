@@ -221,6 +221,20 @@ h3.sub { font: 600 14px var(--body); margin: 16px 0 0 }
 .photodlg { width: min(720px, calc(100vw - 24px)); padding: 12px }
 .photodlg img { width: 100%; max-height: 75vh; object-fit: contain; display: block; border-radius: 10px; background: var(--sunk); margin-bottom: 10px }
 #scanBtn .ico { width: 18px; height: 18px }
+
+.gain { font-size: 12px; font-weight: 600; border-radius: 999px; padding: 1px 7px; white-space: nowrap; font-family: var(--body) }
+.gain.up { background: var(--in-soft); color: var(--in) } .gain.down { background: var(--out-soft); color: var(--warn) }
+details.invgroup { border-top: 1px solid var(--line) }
+details.invgroup summary { display: flex; align-items: center; gap: 12px; padding: 12px 0; cursor: pointer; list-style: none }
+details.invgroup summary::-webkit-details-marker { display: none }
+details.invgroup summary .mid, .hrow .mid { flex: 1; min-width: 0; display: flex; flex-direction: column }
+details.invgroup summary .right, .hrow .right { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; text-align: right }
+details.invgroup summary .num, .hrow .num { font-weight: 500; white-space: nowrap }
+details.invgroup[open] summary { border-bottom: 1px dashed var(--line) }
+.hrow { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; border: 0; background: none; padding: 10px 0 10px 48px; border-top: 1px solid var(--line) }
+.hrow:first-of-type { border-top: 0 } .hrow:hover { background: var(--sunk) } .hrow.off { opacity: .6 }
+.hrow .mid div:first-child { overflow-wrap: anywhere }
+@media (max-width: 760px) { .hrow { padding-left: 4px } }
 @media (max-width: 760px) {
   .wrap { padding-bottom: calc(170px + env(safe-area-inset-bottom, 0px)) }
   .tabs { position: fixed; z-index: 25; left: 0; right: 0; bottom: 0; background: var(--surface); border-top: 1px solid var(--line); border-bottom: 0; gap: 2px; overflow: hidden;
@@ -261,7 +275,7 @@ h3.sub { font: 600 14px var(--body); margin: 16px 0 0 }
     <button role="tab" data-tab="overview" data-short="Home">Overview</button>
     <button role="tab" data-tab="cashflow" data-short="Plan">Cash flow</button>
     <button role="tab" data-tab="transactions" data-short="Entries">Transactions</button>
-    <button role="tab" data-tab="accounts" data-short="Accounts">Accounts</button>
+    <button role="tab" data-tab="accounts" data-short="Wealth">Wealth</button>
     <button role="tab" data-tab="import" data-short="Import">Import</button>
     <button role="tab" data-tab="assistant" data-short="Claude">Ask Claude</button>
     <button role="tab" data-tab="setup" data-short="Setup">Setup</button>
@@ -318,6 +332,33 @@ h3.sub { font: 600 14px var(--body); margin: 16px 0 0 }
   <div class="actions"><button type="button" class="btn" data-act="closeDlg">Close</button></div>
 </dialog>
 
+<dialog id="holdDlg" aria-labelledby="holdTitle">
+  <form id="holdForm" novalidate>
+    <h2 id="holdTitle">Add holding</h2>
+    <div class="formrow">
+      <label class="field"><span>Type</span><select id="h-type"></select></label>
+      <label class="field"><span>Currency</span><select id="h-ccy"><option value="INR">Rupees (₹)</option><option value="USD">US dollars ($)</option></select></label>
+    </div>
+    <label class="field"><span>Name</span><input id="h-name" type="text" maxlength="80" placeholder="e.g. Nippon India Smallcap 250 Index"></label>
+    <label class="field"><span>Platform (optional)</span><input id="h-platform" type="text" maxlength="40" placeholder="e.g. INDmoney"></label>
+    <div class="formrow">
+      <label class="field"><span>Amount invested</span><input id="h-inv" type="text" inputmode="decimal" placeholder="0"></label>
+      <label class="field"><span>Current value</span><input id="h-cur" type="text" inputmode="decimal" placeholder="0"></label>
+    </div>
+    <div class="formrow">
+      <label class="field"><span>Units (optional)</span><input id="h-qty" type="text" inputmode="decimal" placeholder="0"></label>
+      <label class="field"><span>Maturity date (optional)</span><input id="h-mat" type="date"></label>
+    </div>
+    <label class="field"><span>Amount paid at maturity (optional)</span><input id="h-matamt" type="text" inputmode="decimal" placeholder="Current value"></label>
+    <p class="err" id="h-err" hidden></p>
+    <div class="actions">
+      <button type="button" class="btn danger left" id="h-del" data-act="delHold">Delete</button>
+      <button type="button" class="btn" data-act="closeDlg">Cancel</button>
+      <button type="submit" class="btn primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="accDlg" aria-labelledby="accTitle">
   <form id="accForm" novalidate>
     <h2 id="accTitle">Account</h2>
@@ -361,7 +402,7 @@ function defaultMeta() {
     accounts: [{ id: 'cash', name: 'Cash', opening: 0 }, { id: 'bank', name: 'Bank account', opening: 0 }],
     categories: { out: ['Groceries', 'Rent', 'Bills & utilities', 'Transport', 'Eating out', 'Shopping', 'Health', 'Entertainment', 'Other'],
                   in: ['Salary', 'Freelance', 'Interest', 'Gift', 'Other income'] },
-    budgets: {} };
+    budgets: {}, inv: { holdings: [], usdRate: 88 } };
 }
 
 /* ---------- state ---------- */
@@ -698,7 +739,7 @@ function render() {
   document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === S.tab)));
   $('#demoBanner').hidden = !S.demo || S.tab === 'assistant';
   $('#addBtn').hidden = $('#scanBtn').hidden = S.tab === 'assistant';
-  $('#view').innerHTML = ({ overview: viewOverview, cashflow: viewCashflow, transactions: viewTransactions, accounts: viewAccounts, import: viewImport, assistant: viewAssistant, setup: viewSetup })[S.tab]();
+  $('#view').innerHTML = ({ overview: viewOverview, cashflow: viewCashflow, transactions: viewTransactions, accounts: viewWealth, import: viewImport, assistant: viewAssistant, setup: viewSetup })[S.tab]();
   if (S.tab === 'overview') drawFlow();
   if (S.tab === 'cashflow') drawYear();
   drawBalances();
@@ -1189,7 +1230,7 @@ Write amounts the Indian way, for example ₹1,25,000. The chat shows plain text
 When you change the book, do it with the tools and then say exactly what you changed. Deleting never happens straight away: delete_transactions only proposes the deletion and the person confirms it with a button under the chat, so tell them to press Confirm. Ask before making a change you are unsure they want.
 
 How the app works, for support questions:
-- Tabs: Overview (month totals, coming up payments, six month cash flow chart, spending by category), Cash flow (month-end forecast, recurring payments found automatically with phone reminders, financial year April to March), Transactions (search and filter, tap an entry to edit or delete), Accounts (balances, add account, move money between accounts), Import, Ask Claude, Setup (currency, categories, monthly budgets, export CSV, download or restore a backup, erase everything).
+- Tabs: Overview (month totals, coming up payments, six month cash flow chart, spending by category), Cash flow (month-end forecast, recurring payments found automatically with phone reminders, financial year April to March), Transactions (search and filter, tap an entry to edit or delete), Wealth (net worth, investments by type with gains, maturing bonds and FDs, holdings read from investment app screenshots or a holdings file; then accounts with balances, add account, move money between accounts), Import, Ask Claude, Setup (currency, categories, monthly budgets, export CSV, download or restore a backup, erase everything).
 - The month arrows at the top change which month every tab shows.
 - Accounts: tap Edit to set an account's current balance and a low-balance alert. Bank SMS that show the available balance keep it up to date; the phone app notifies when a balance drops below the alert.
 - A payment counts as recurring once it has appeared three times at a steady interval. Not recurring hides one.
@@ -1214,6 +1255,11 @@ function aiSnapshot() {
     }
     lines.push(`Entries in the book: ${S.tx.length}.`);
     for (const a of S.meta.accounts) if (a.low > 0) lines.push(`Low-balance alert on ${a.name}: below ${a.low}.`);
+    const w = wealth();
+    if (inv().holdings.length) {
+      lines.push(`Net worth ${w.net} (cash and bank ${w.cash}, investments ${w.cur}, invested ${w.inv}). US holdings counted at ${inv().usdRate} rupees per dollar.`);
+      lines.push('Holdings (type, name, platform, invested, current, currency, maturity): ' + inv().holdings.slice(0, 60).map(h => `${h.type} | ${h.name} | ${h.platform || '-'} | ${h.invested} | ${h.current} | ${h.ccy}${h.maturity ? ' | ' + h.maturity : ''}`).join('; '));
+    }
   }
   try {
     const f = forecast();
@@ -1448,9 +1494,9 @@ function forecast() {
   if (!first || from > upto) { from = k + '-01'; upto = td; }       // a new book: use this month so far
   let spent = 0; for (const t of all) if (t.type === 'out' && t.date >= from && t.date <= upto && !recIds.has(t.id)) spent += t.amount;
   const daily = spent / Math.max(1, dayDiff(from, upto) + 1), left = dayDiff(td, end), variable = r2(daily * left);
-  const now = totalBalance(td), m = monthTotals(k);
-  return { td, end, now, recIn: r2(recIn), recOut: r2(recOut), daily: r2(daily), left, variable, occ,
-    expected: r2(now + recIn - recOut - variable), netSoFar: m.net, netExpected: r2(m.net + recIn - recOut - variable) };
+  const now = totalBalance(td), m = monthTotals(k), matOcc = maturities(td, end), matIn = r2(matOcc.reduce((s2, o) => s2 + o.r.amount, 0));
+  return { td, end, now, recIn: r2(recIn), recOut: r2(recOut), daily: r2(daily), left, variable, occ, matOcc, matIn,
+    expected: r2(now + recIn + matIn - recOut - variable), netSoFar: m.net, netExpected: r2(m.net + recIn - recOut - variable) };
 }
 
 /* low-balance alerts, phone reminders */
@@ -1504,6 +1550,7 @@ function forecastPanel() {
     <div class="fc">
       <div class="fr"><span>Balance today, all accounts</span><span class="num">${money(f.now)}</span></div>
       <div class="fr"><span>Regular income still to come</span><span class="num">+${money(f.recIn)}</span></div>
+      ${f.matIn ? `<div class="fr"><span>Investments maturing<small class="muted">${esc(f.matOcc.map(o => o.r.name.replace(/ matures$/, '')).join(', '))}</small></span><span class="num">+${money(f.matIn)}</span></div>` : ''}
       <div class="fr"><span>Recurring payments still due</span><span class="num">−${money(f.recOut)}</span></div>
       <div class="fr"><span>Day-to-day spending, ${f.left} ${f.left === 1 ? 'day' : 'days'} left<small class="muted">About ${money(f.daily)} a day</small></span><span class="num">−${money(f.variable)}</span></div>
       <div class="fr total"><span>Expected balance on ${shortDate(f.end)}</span><span class="num">${money(f.expected)}</span></div>
@@ -1624,7 +1671,7 @@ const accIcon = name => /cash|wallet/i.test(name) ? 'cash' : /card|credit/i.test
 const TAB_ICON = { overview: 'overview', cashflow: 'cashflow', transactions: 'transactions', accounts: 'accounts', import: 'import', assistant: 'assistant', setup: 'setup' };
 document.querySelectorAll('#tabs button').forEach(b => { b.innerHTML = `${icon(TAB_ICON[b.dataset.tab])}<span class="tl">${esc(b.textContent)}</span><span class="ts">${esc(b.dataset.short || b.textContent)}</span>`; });
 
-function donutSvg(parts, total) {
+function donutSvg(parts, total, label = 'spent') {
   const R = 58, C = 2 * Math.PI * R; let off = 0, segs = '';
   for (const p of parts) {
     const len = total ? p.v / total * C : 0; if (len <= 0) continue;
@@ -1633,7 +1680,7 @@ function donutSvg(parts, total) {
     off += len;
   }
   return `<svg class="donut" viewBox="0 0 160 160" role="img" aria-label="Spending by category"><circle r="${R}" cx="80" cy="80" fill="none" stroke="var(--sunk)" stroke-width="22"/>${segs}
-    <text x="80" y="78" text-anchor="middle" class="dv">${esc(money(total, true))}</text><text x="80" y="97" text-anchor="middle" class="dl">spent</text></svg>`;
+    <text x="80" y="78" text-anchor="middle" class="dv">${esc(money(total, true))}</text><text x="80" y="97" text-anchor="middle" class="dl">${esc(label)}</text></svg>`;
 }
 function spendingPanel(k) {
   const byCat = {};
@@ -1659,7 +1706,7 @@ function balanceSeries(k) {
   const lastActual = end < td ? end : td, actual = [], proj = [];
   for (let d = start; d <= lastActual; d = addDays(d, 1)) actual.push({ d, v: totalBalance(d) });
   if (k === ymOf(td)) {
-    const f = forecast(), by = {}; for (const o of f.occ) (by[o.date] = by[o.date] || []).push(o);
+    const f = forecast(), by = {}; for (const o of [...f.occ, ...f.matOcc]) (by[o.date] = by[o.date] || []).push(o);
     let v = f.now; proj.push({ d: td, v });
     for (let d = td; d <= end; d = addDays(d, 1)) {
       if (d > td) v -= f.daily;
@@ -1812,6 +1859,211 @@ $('#f-cam').addEventListener('change', e => { takePhoto(e.target.files[0], true)
 $('#f-pick').addEventListener('change', e => { takePhoto(e.target.files[0], true); e.target.value = ''; });
 $('#scanCam').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; openTx(null, 'out'); takePhoto(f, true); });
 
+/* ---------- wealth: investments and net worth ---------- */
+Object.assign(PATHS, {
+  globe: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c2.5 2.5 3.8 5.5 3.8 9s-1.3 6.5-3.8 9c-2.5-2.5-3.8-5.5-3.8-9S9.5 5.5 12 3z',
+  pie: 'M12 3v9h9A9 9 0 1 1 12 3zM15 3.5A9 9 0 0 1 20.5 9H15z',
+  shield: 'M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z',
+  coins: 'M7 5h10l1.5 4h-13zM3.5 19l1.2-5h6.6l1.2 5zM11.5 19l1.2-5h6.6l1.2 5z',
+  bond: 'M5 4h14v12H5zM8 8h8M8 11h5M9.5 16l-1 4 3.5-1.5 3.5 1.5-1-4',
+  trend: 'M3 17l6-6 4 4 8-8M15 7h6v6'
+});
+const INV_TYPES = [
+  { id: 'fd', name: 'Fixed deposits', icon: 'bank' }, { id: 'bond', name: 'Bonds', icon: 'bond' },
+  { id: 'stock', name: 'Indian stocks & ETFs', icon: 'trend' }, { id: 'usstock', name: 'US stocks', icon: 'globe' },
+  { id: 'mf', name: 'Mutual funds', icon: 'pie' }, { id: 'nps', name: 'NPS & pension', icon: 'shield' },
+  { id: 'gold', name: 'Gold & silver', icon: 'coins' }, { id: 'other', name: 'Other investments', icon: 'other' }];
+const invType = id => INV_TYPES.find(t => t.id === id) || INV_TYPES[7];
+/* colour follows the type's fixed place: cash is slot 1, then the types in order */
+const invColor = id => { const i = INV_TYPES.findIndex(t => t.id === id); return i >= 0 && i < 7 ? `var(--s${i + 2})` : 'var(--s0)'; };
+const inv = () => (S.meta.inv = S.meta.inv || { holdings: [], usdRate: 88 });
+const toINR = (v, ccy) => r2((+v || 0) * (ccy === 'USD' ? (+inv().usdRate || 0) : 1));
+const fmtCcy = (v, ccy) => ccy === 'USD' ? new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(+v || 0) : money(+v || 0);
+const matured = h => !!(h.maturity && h.maturity < today());
+const gainChip = (cur, invd) => {
+  if (!(invd > 0)) return '';
+  const g = cur - invd, p = g / invd * 100;
+  return `<span class="gain ${g >= 0 ? 'up' : 'down'}">${g >= 0 ? '▲' : '▼'} ${Math.abs(p).toFixed(p && Math.abs(p) < 10 ? 1 : 0)}%</span>`;
+};
+function wealth() {
+  const by = {}; let cur = 0, invd = 0;
+  for (const h of inv().holdings) {
+    if (matured(h)) continue;
+    const c = toINR(h.current, h.ccy), i = toINR(h.invested, h.ccy), t = by[h.type] = by[h.type] || { cur: 0, inv: 0, n: 0 };
+    t.cur += c; t.inv += i; t.n++; cur += c; invd += i;
+  }
+  const cash = S.demo ? 0 : totalBalance(today());
+  return { by, cur: r2(cur), inv: r2(invd), cash, net: r2(cur + cash) };
+}
+function maturities(from, to) {
+  return inv().holdings.filter(h => h.maturity && h.maturity >= from && h.maturity <= to)
+    .map(h => ({ date: h.maturity, r: { name: `${h.name} matures`, type: 'in', amount: toINR(h.maturityAmount || h.current, h.ccy), cat: '', varies: false } }));
+}
+
+const INV = { review: null, busy: false, msg: '' };
+function netWorthPanel() {
+  const w = wealth(), parts = [];
+  if (w.cash > 0) parts.push({ name: 'Cash & bank', v: w.cash, color: 'var(--s1)', icon: 'cash' });
+  for (const t of INV_TYPES) if (w.by[t.id] && w.by[t.id].cur > 0) parts.push({ name: t.name, v: r2(w.by[t.id].cur), color: invColor(t.id), icon: t.icon });
+  const total = r2(parts.reduce((s, p) => s + p.v, 0)), g = r2(w.cur - w.inv);
+  const upd = inv().updated ? `Investments updated ${shortDate(inv().updated)}` : '';
+  return `<section class="panel"><header><h2>Net worth</h2><span class="muted small">${esc(upd)}</span></header>
+    <div class="donutwrap">${total > 0 ? donutSvg(parts, total, 'net worth') : ''}<div class="cats">${parts.length ? parts.map(p => `<div class="cat"><span class="ic" style="--c:${p.color}" aria-hidden="true">${icon(p.icon)}</span><div class="cbody"><div class="row"><span class="name">${esc(p.name)}</span><span class="num">${money(p.v)} <span class="muted">${Math.round(p.v / total * 100)}%</span></span></div><div class="track"><i style="width:${Math.max(1, p.v / parts[0].v * 100)}%;background:${p.color}"></i></div></div></div>`).join('') : '<div class="empty">Add your investments below to see your net worth.</div>'}</div></div>
+    <div class="ystats" style="margin-top:14px">
+      <div><span class="lbl">Net worth</span><span class="num">${money(w.net)}</span></div>
+      <div><span class="lbl">Invested</span><span class="num">${money(w.inv)}</span></div>
+      <div><span class="lbl">Current value</span><span class="num">${money(w.cur)}</span></div>
+      <div><span class="lbl">Gains</span><span class="num">${signed(g)} ${gainChip(w.cur, w.inv)}</span></div>
+    </div>
+    ${w.cash < 0 ? '<p class="muted small">Your accounts add up to less than zero, so cash is left out of the chart. Set current balances in the accounts below.</p>' : ''}</section>`;
+}
+function holdRow(h) {
+  const m = matured(h), sub = [h.platform, h.qty ? `${+h.qty} units` : '', h.maturity ? `${m ? 'Matured' : 'Matures'} ${shortDate(h.maturity)}` : ''].filter(Boolean).join(' · ');
+  return `<button type="button" class="hrow${m ? ' off' : ''}" data-act="editHold" data-id="${esc(h.id)}"><span class="mid"><div>${esc(h.name)}</div><div class="muted small">${esc(sub)}</div></span>
+    <span class="right"><span class="num">${fmtCcy(h.current, h.ccy)}</span><span class="muted small">${m ? 'Remove or update' : `${fmtCcy(h.invested, h.ccy)} invested ${gainChip(+h.current, +h.invested)}`}</span></span></button>`;
+}
+function investmentsPanel() {
+  const w = wealth(), hs = inv().holdings, td = today();
+  const soon = hs.filter(h => h.maturity && h.maturity >= td && dayDiff(td, h.maturity) <= 45).sort((a, b) => a.maturity.localeCompare(b.maturity));
+  const groups = INV_TYPES.filter(t => hs.some(h => h.type === t.id)).map(t => {
+    const list = hs.filter(h => h.type === t.id).sort((a, b) => toINR(b.current, b.ccy) - toINR(a.current, a.ccy)), s = w.by[t.id] || { cur: 0, inv: 0, n: 0 };
+    return `<details class="invgroup"><summary><span class="ic" style="--c:${invColor(t.id)}" aria-hidden="true">${icon(t.icon)}</span>
+      <span class="mid"><b>${esc(t.name)}</b><span class="muted small">${list.length} ${list.length === 1 ? 'holding' : 'holdings'}${t.id === 'usstock' ? ` · at ₹${+inv().usdRate} per $` : ''}</span></span>
+      <span class="right"><span class="num">${money(r2(s.cur))}</span>${gainChip(s.cur, s.inv)}</span></summary>${list.map(holdRow).join('')}</details>`;
+  }).join('');
+  return `<section class="panel"><header><h2>Investments</h2><button type="button" class="btn sm" data-act="addHold">+ Add holding</button></header>
+    ${INV.msg ? `<div class="banner"><p>${esc(INV.msg)}</p></div>` : ''}
+    ${soon.length ? `<h3 class="sub" style="margin-top:0">Maturing soon</h3>${soon.map(h => `<div class="fr"><span>${esc(h.name)} <span class="muted small">${dueText(h.maturity)}, ${shortDate(h.maturity)}</span></span><span class="num">+${money(toINR(h.maturityAmount || h.current, h.ccy))}</span></div>`).join('')}` : ''}
+    ${groups || '<div class="empty">No investments yet. Add them from screenshots of your investment apps, from a holdings file, or one at a time.</div>'}
+    <div class="formrow" style="margin-top:14px">
+      <label class="btn">${icon('camera')} Update from screenshots<input type="file" id="invShots" accept="image/*" multiple class="vh"></label>
+      <label class="btn">Import holdings file<input type="file" id="invFile" accept=".json,application/json" class="vh"></label>
+    </div>
+    <p class="muted small">Screenshots from apps like INDmoney, Groww, Zerodha or Stable Money are read by Claude, and you check the list before anything is saved. US holdings are counted at <button type="button" class="linkbtn small" data-act="usdRate">₹${+inv().usdRate} per dollar</button>.</p></section>`;
+}
+function invReviewPanel() {
+  const R2 = INV.review, n = R2.items.filter(x => x.sel).length;
+  return `<section class="panel"><header><h2>Check ${R2.items.length} holdings from ${esc(R2.source)}</h2><button type="button" class="linkbtn" data-act="invAll">Tick or untick all</button></header>
+    <p class="muted small" style="margin:0 0 8px">Nothing is saved until you press Save. Holdings you already have are updated with the new values.</p>
+    ${R2.items.map((x, i) => `<div class="rv${x.sel ? '' : ' off'}"><input type="checkbox" id="iv-${i}" data-inv="${i}"${x.sel ? ' checked' : ''} aria-label="Include ${esc(x.h.name)}">
+      <span class="mid">${esc(x.h.name)} <span class="tag" style="background:var(--sunk);color:var(--ink2)">${x.match ? 'Update' : 'New'}</span><div class="muted small">${esc(invType(x.h.type).name)}${x.h.platform ? ' · ' + esc(x.h.platform) : ''}${x.match ? ` · was ${fmtCcy(x.match.current, x.match.ccy)}` : ''}</div></span>
+      <span class="amt">${fmtCcy(x.h.current, x.h.ccy)}<div class="muted small" style="text-align:right">${fmtCcy(x.h.invested, x.h.ccy)} invested</div></span></div>`).join('')}
+    <div class="actions" style="margin-top:14px"><button type="button" class="btn" data-act="invDiscard">Discard</button><button type="button" class="btn primary" data-act="invSave"${n ? '' : ' disabled'}>Save ${n}</button></div></section>`;
+}
+function viewWealth() {
+  return `<div class="stack">${INV.review ? invReviewPanel() : ''}${netWorthPanel()}${investmentsPanel()}${viewAccounts()}</div>`;
+}
+
+/* matching, review and saving */
+const nameKey = s => String(s || '').toLowerCase().replace(/\.{2,}|…/g, '').replace(/[^a-z0-9]/g, '');
+function findHolding(h) {
+  const k = nameKey(h.name); if (!k) return null;
+  return inv().holdings.find(x => x.type === h.type && (nameKey(x.name) === k || (k.length >= 8 && (nameKey(x.name).startsWith(k) || k.startsWith(nameKey(x.name))))));
+}
+function cleanHolding(raw) {
+  const type = INV_TYPES.some(t => t.id === raw.type) ? raw.type : 'other', ccy = String(raw.currency || raw.ccy || '').toUpperCase() === 'USD' ? 'USD' : 'INR';
+  const mat = /^\d{4}-\d{2}-\d{2}$/.test(raw.maturity_date || raw.maturity || '') ? (raw.maturity_date || raw.maturity) : '';
+  return { type, name: String(raw.name || '').trim().slice(0, 80), platform: String(raw.platform || '').trim().slice(0, 40), invested: r2(Math.abs(+raw.invested || 0)), current: r2(Math.abs(+raw.current || 0)),
+    qty: +raw.quantity || +raw.qty || 0, ccy, maturity: mat, maturityAmount: r2(+raw.maturity_amount || +raw.maturityAmount || 0) };
+}
+function startInvReview(raws, source) {
+  const seen = new Map();
+  for (const r of raws) { const h = cleanHolding(r); if (!h.name || !(h.current > 0 || h.invested > 0)) continue; seen.set(h.type + '|' + nameKey(h.name), h); }
+  const items = [...seen.values()].map(h => ({ h, match: findHolding(h), sel: true }));
+  if (!items.length) { INV.msg = `No holdings found in ${source}.`; render(); return; }
+  INV.review = { items, source }; INV.msg = ''; S.tab = 'accounts'; render(); window.scrollTo(0, 0);
+}
+function saveInvReview() {
+  const d = today();
+  for (const x of INV.review.items) {
+    if (!x.sel) continue;
+    if (x.match) Object.assign(x.match, x.h, { id: x.match.id, platform: x.h.platform || x.match.platform, qty: x.h.qty || x.match.qty, maturity: x.h.maturity || x.match.maturity, maturityAmount: x.h.maturityAmount || x.match.maturityAmount, updated: d });
+    else inv().holdings.push(Object.assign({ id: uid(), updated: d }, x.h));
+  }
+  const n = INV.review.items.filter(x => x.sel).length;
+  inv().updated = d; INV.review = null; leaveDemo(); saveMeta(); render(); window.scrollTo(0, 0); toast(`Saved ${n} ${n === 1 ? 'holding' : 'holdings'}`);
+}
+const HOLD_SCHEMA = { type: 'object', additionalProperties: false, required: ['holdings'], properties: { holdings: { type: 'array', items: { type: 'object', additionalProperties: false,
+  required: ['type', 'name', 'platform', 'invested', 'current', 'quantity', 'currency', 'maturity_date', 'maturity_amount'],
+  properties: { type: { type: 'string', enum: INV_TYPES.map(t => t.id) }, name: { type: 'string' }, platform: { type: 'string' }, invested: { type: 'number' }, current: { type: 'number' },
+    quantity: { type: 'number' }, currency: { type: 'string', enum: ['INR', 'USD'] }, maturity_date: { type: 'string' }, maturity_amount: { type: 'number' } } } } } };
+const holdPrompt = () => `These are screenshots from investment apps (brokers, mutual fund apps, fixed deposit and bond apps, NPS). List every individual holding you can see. Reply with only a JSON object {"holdings": [...]}, each holding with: type (fd for fixed deposits, bond, stock for Indian stocks and ETFs, usstock for US stocks, mf for mutual funds, nps, gold, other), name (as shown), platform (the app, bank or fund house, for example INDmoney, Stable Money, ICICI Pension Fund), invested (amount invested), current (current value), quantity (0 if not shown), currency (USD for holdings shown in dollars, otherwise INR), maturity_date (YYYY-MM-DD if a maturity date is shown, otherwise ""), maturity_amount (0 if not shown). Leave out portfolio totals, summaries, market indices like NIFTY or SENSEX, watchlists, offers and holdings whose values are cut off. If a holding appears in more than one screenshot, list it once. Today is ${today()}.`;
+async function readHoldings(blobs) {
+  await AI.whenReady;
+  if (AI.sample) {
+    const caps = await AI.sample.limits().catch(() => null);
+    if (caps && caps.images) {
+      const out = [], per = Math.max(1, caps.images.maxCount || 1);
+      for (let i = 0; i < blobs.length; i += per) {
+        INV.msg = `Claude is reading screenshots ${i + 1}–${Math.min(blobs.length, i + per)} of ${blobs.length}…`; render();
+        const res = await AI.sample.json(holdPrompt(), { images: blobs.slice(i, i + per), cache: false });
+        out.push(...((res && res.holdings) || []));
+      }
+      return out;
+    }
+  }
+  if (!aiKey()) return 'none';
+  const out = [];
+  for (let i = 0; i < blobs.length; i += 8) {
+    INV.msg = `Claude is reading screenshots ${i + 1}–${Math.min(blobs.length, i + 8)} of ${blobs.length}…`; render();
+    const imgs = await Promise.all(blobs.slice(i, i + 8).map(async b => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: await blobB64(b) } })));
+    const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: aiHeaders(), body: JSON.stringify({
+      model: 'claude-opus-5-5', max_tokens: 16000, fallbacks: 'default', output_config: { effort: 'low', format: { type: 'json_schema', schema: HOLD_SCHEMA } },
+      messages: [{ role: 'user', content: [...imgs, { type: 'text', text: holdPrompt() }] }] }) });
+    if (!r.ok) { const body = await r.json().catch(() => ({})); throw { status: r.status, message: body && body.error && body.error.message }; }
+    const m = await r.json();
+    if (m.stop_reason === 'refusal') throw { code: 'refused' };
+    out.push(...(JSON.parse((m.content || []).filter(b => b.type === 'text').map(b => b.text).join('')).holdings || []));
+  }
+  return out;
+}
+async function handleShots(files) {
+  if (!files.length || INV.busy) return;
+  INV.busy = true; INV.msg = 'Preparing screenshots…'; render();
+  try {
+    const blobs = []; for (const f of files) { const b = await shrinkPhoto(f).catch(() => null); if (b) blobs.push(b); }
+    if (!blobs.length) { INV.msg = 'Those screenshots could not be opened.'; return; }
+    const res = await readHoldings(blobs);
+    if (res === 'none') { INV.msg = NATIVE ? 'To read screenshots, add your Anthropic API key in the Ask Claude tab. You can still add holdings one at a time or import a holdings file.' : 'Claude reads screenshots when this page is open in Claude. You can still add holdings one at a time or import a holdings file.'; return; }
+    INV.msg = ''; startInvReview(res, files.length === 1 ? 'your screenshot' : `${files.length} screenshots`);
+  } catch (e) { INV.msg = aiErrorText(e) || 'Claude could not read those screenshots. Try fewer at a time.'; }
+  finally { INV.busy = false; render(); }
+}
+document.addEventListener('change', e => {
+  if (e.target.id === 'invShots') { const fs = [...e.target.files]; e.target.value = ''; handleShots(fs); }
+  else if (e.target.id === 'invFile') {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    f.text().then(t => { const d = JSON.parse(t); if (d.usdRate > 0) inv().usdRate = +d.usdRate; startInvReview(Array.isArray(d) ? d : d.holdings || [], 'the holdings file'); })
+      .catch(() => { INV.msg = 'That file is not a holdings file.'; render(); });
+  }
+  else if (e.target.dataset && e.target.dataset.inv != null && INV.review) { INV.review.items[+e.target.dataset.inv].sel = e.target.checked; render(); }
+});
+
+/* holding dialog */
+let editingHold = null;
+function openHold(h) {
+  editingHold = h || null;
+  $('#holdTitle').textContent = h ? 'Edit holding' : 'Add holding';
+  $('#h-type').innerHTML = INV_TYPES.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('');
+  $('#h-type').value = h ? h.type : 'mf';
+  $('#h-name').value = h ? h.name : ''; $('#h-platform').value = h ? h.platform || '' : '';
+  $('#h-inv').value = h ? h.invested : ''; $('#h-cur').value = h ? h.current : ''; $('#h-qty').value = h && h.qty ? h.qty : '';
+  $('#h-ccy').value = h ? h.ccy : 'INR'; $('#h-mat').value = h ? h.maturity || '' : ''; $('#h-matamt').value = h && h.maturityAmount ? h.maturityAmount : '';
+  $('#h-err').hidden = true; $('#h-del').hidden = !h; resetConfirm($('#h-del'), 'Delete');
+  $('#holdDlg').showModal();
+}
+$('#holdForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const err = $('#h-err'), fail = m => { err.textContent = m; err.hidden = false; };
+  const h = cleanHolding({ type: $('#h-type').value, name: $('#h-name').value, platform: $('#h-platform').value, invested: parseAmount($('#h-inv').value || 0), current: parseAmount($('#h-cur').value || 0),
+    qty: parseAmount($('#h-qty').value || 0), currency: $('#h-ccy').value, maturity: $('#h-mat').value, maturityAmount: parseAmount($('#h-matamt').value || 0) });
+  if (!h.name) return fail('Give the holding a name.');
+  if (!(h.current > 0) && !(h.invested > 0)) return fail('Enter the amount invested or the current value.');
+  if (!(h.current > 0)) h.current = h.invested;
+  if (editingHold) Object.assign(editingHold, h, { updated: today() }); else inv().holdings.push(Object.assign({ id: uid(), updated: today() }, h));
+  inv().updated = today(); leaveDemo(); saveMeta(); $('#holdDlg').close(); render(); toast('Holding saved');
+});
+
 /* ---------- events ---------- */
 document.addEventListener('click', e => {
   const seg = e.target.closest('#f-type button'); if (seg) return setType(seg.dataset.type, null);
@@ -1839,6 +2091,16 @@ document.addEventListener('click', e => {
   else if (act === 'exportCsv') download(`cashbook-${today()}.csv`, toCsv());
   else if (act === 'exportJson') download(`cashbook-backup-${today()}.json`, JSON.stringify({ meta: S.meta, tx: S.tx }, null, 1));
   else if (act === 'import') $('#importFile').click();
+  else if (act === 'addHold') openHold(null);
+  else if (act === 'editHold') openHold(inv().holdings.find(h => h.id === b.dataset.id));
+  else if (act === 'delHold') { b.dataset.label = 'Delete'; if (armed(b, 'Tap again to delete')) { inv().holdings = inv().holdings.filter(h => h !== editingHold); saveMeta(); $('#holdDlg').close(); render(); toast('Holding deleted'); } }
+  else if (act === 'invAll') { const on = INV.review.items.some(x => !x.sel); INV.review.items.forEach(x => x.sel = on); render(); }
+  else if (act === 'invDiscard') { INV.review = null; render(); }
+  else if (act === 'invSave') saveInvReview();
+  else if (act === 'usdRate') {
+    const row = b.closest('p'); row.innerHTML = `<label class="formrow small">Rupees per US dollar <input type="text" inputmode="decimal" id="usd-rate" value="${+inv().usdRate}" style="width:90px"> <button type="button" class="btn sm" data-act="usdSave">Save</button></label>`; $('#usd-rate').focus();
+  }
+  else if (act === 'usdSave') { const v = parseAmount($('#usd-rate').value); if (v > 0) { inv().usdRate = v; saveMeta(); toast('Dollar rate saved'); } render(); }
   else if (act === 'viewPhoto') { if (PH.url) { $('#photoBig').src = PH.url; $('#photoDlg').showModal(); } }
   else if (act === 'delPhoto') { PH.changed = true; PH.ticket++; showPhoto(null); setRead(''); }
   else if (act === 'recurIgnore') { S.meta.recurIgnore = [...(S.meta.recurIgnore || []), b.dataset.key]; saveMeta(); render(); toast('Hidden. It no longer counts as recurring.'); }

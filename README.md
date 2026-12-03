@@ -11,6 +11,7 @@ A personal tracker for every transaction and your monthly cash flow.
 - Low-balance alerts per account; bank SMS that show the available balance keep account balances accurate
 - Graphical interface: icon tab bar on phones, category icons, spending donut, balance chart with the expected path to month end
 - Bill and invoice photos: take or choose a photo; Claude reads the total, date and shop into the entry, and the photo stays attached on the device
+- Wealth: net worth from accounts and investments (FDs, bonds, Indian and US stocks, mutual funds, NPS, gold), with gains, maturities, and holdings read from investment app screenshots or a holdings file
 - Ask Claude: a built-in chat that answers questions about your money, adds or fixes entries, and explains the app
 - Search and filter all entries; export CSV, back up and restore
 

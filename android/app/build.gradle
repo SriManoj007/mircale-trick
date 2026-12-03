@@ -7,7 +7,7 @@ tasks.register('copyWeb', Copy) { from '../../index.html'; into webAssets }
 android {
     namespace 'app.cashbook'
     compileSdk 34
-    defaultConfig { applicationId 'app.cashbook'; minSdk 26; targetSdk 34; versionCode 5; versionName '1.4' }
+    defaultConfig { applicationId 'app.cashbook'; minSdk 26; targetSdk 34; versionCode 6; versionName '1.5' }
     signingConfigs {
         // Fixed personal key so every build can update the installed app without losing its data.
         personal { storeFile file('../cashbook.keystore'); storePassword 'cashbook'; keyAlias 'cashbook'; keyPassword 'cashbook' }
